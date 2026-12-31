@@ -1,0 +1,132 @@
+{
+  "id": "rag-ted-full-001",
+  "name": "TED Talks RAG Pipeline (Full)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "rag-chat",
+        "responseMode": "responseNode",
+        "options": { "allowedOrigins": "*" }
+      },
+      "id": "webhook-1",
+      "name": "1. Webhook (Chat Input)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [100, 300],
+      "webhookId": "rag-chat"
+    },
+    {
+      "parameters": {
+        "jsCode": "const query = $input.first().json.body.query;\nconst history = $input.first().json.body.history || [];\nreturn [{ json: { query, history } }];"
+      },
+      "id": "extract-1",
+      "name": "2. Extract Query",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [340, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:5010/embed",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: $json.query }) }}",
+        "options": { "timeout": 30000 }
+      },
+      "id": "embed-1",
+      "name": "3. Embed Query (384-dim)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [580, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const prevQuery = $('2. Extract Query').first().json.query;\nconst prevHistory = $('2. Extract Query').first().json.history;\nconst vector = $input.first().json.vector;\nreturn [{ json: { query: prevQuery, history: prevHistory, vector } }];"
+      },
+      "id": "merge-1",
+      "name": "4. Merge Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [820, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://{{ $env.PINECONE_HOST }}/query",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Api-Key", "value": "={{ $env.PINECONE_API_KEY }}" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ vector: $json.vector, topK: 5, includeMetadata: true }) }}",
+        "options": { "timeout": 15000 }
+      },
+      "id": "pinecone-1",
+      "name": "5. Search Pinecone (Top 5)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1060, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const query = $('4. Merge Data').first().json.query;\nconst history = $('4. Merge Data').first().json.history;\nconst matches = $input.first().json.matches || [];\n\nconst formattedMatches = matches.map(m => ({\n  metadata: m.metadata || {},\n  score: m.score\n}));\n\nreturn [{ json: { query, history, matches: formattedMatches } }];"
+      },
+      "id": "context-1",
+      "name": "6. Build Context",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1300, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:5010/generate",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ query: $json.query, history: $json.history, matches: $json.matches }) }}",
+        "options": { "timeout": 60000 }
+      },
+      "id": "generate-1",
+      "name": "7. Generate Answer (GPT-4.1-mini)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1540, 300]
+    },
+    {
+      "parameters": {
+        "respondWith": "allIncomingItems",
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              { "name": "Access-Control-Allow-Origin", "value": "*" }
+            ]
+          }
+        }
+      },
+      "id": "respond-1",
+      "name": "8. Respond to Chat",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1780, 300]
+    }
+  ],
+  "connections": {
+    "1. Webhook (Chat Input)": { "main": [[{ "node": "2. Extract Query", "type": "main", "index": 0 }]] },
+    "2. Extract Query": { "main": [[{ "node": "3. Embed Query (384-dim)", "type": "main", "index": 0 }]] },
+    "3. Embed Query (384-dim)": { "main": [[{ "node": "4. Merge Data", "type": "main", "index": 0 }]] },
+    "4. Merge Data": { "main": [[{ "node": "5. Search Pinecone (Top 5)", "type": "main", "index": 0 }]] },
+    "5. Search Pinecone (Top 5)": { "main": [[{ "node": "6. Build Context", "type": "main", "index": 0 }]] },
+    "6. Build Context": { "main": [[{ "node": "7. Generate Answer (GPT-4.1-mini)", "type": "main", "index": 0 }]] },
+    "7. Generate Answer (GPT-4.1-mini)": { "main": [[{ "node": "8. Respond to Chat", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" },
+  "staticData": null,
+  "tags": [],
+  "triggerCount": 1
+}

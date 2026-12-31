@@ -1,0 +1,18 @@
+# Secrets
+.env
+
+# Python
+.venv/
+__pycache__/
+
+# Downloaded or generated
+.cache/
+node_modules/
+*.log
+
+# Full dataset: large, and not ours to redistribute (see README)
+data/ted_talks_en.csv
+
+# macOS
+.DS_Store
+._*

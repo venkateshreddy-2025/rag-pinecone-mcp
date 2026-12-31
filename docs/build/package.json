@@ -1,0 +1,21 @@
+{
+  "name": "rag-ted",
+  "version": "1.0.0",
+  "description": "A Retrieval-Augmented Generation (RAG) chatbot built on 4,005 TED Talk transcripts. Uses Pinecone as vector DB and GPT-4.1-mini for answer generation.",
+  "main": "create_pptx.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "docx": "^9.6.1",
+    "pptxgenjs": "^4.0.1",
+    "react": "^19.2.4",
+    "react-dom": "^19.2.4",
+    "react-icons": "^5.6.0",
+    "sharp": "^0.34.5"
+  }
+}

@@ -1,0 +1,14 @@
+.env
+.venv/
+.cache/
+data/
+docs/
+n8n/
+templates/
+*.md
+app.py
+check_setup.py
+ingest.py
+mcp_server.py
+query.py
+start_n8n_rag.sh

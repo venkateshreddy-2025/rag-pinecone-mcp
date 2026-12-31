@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TED Talks RAG - n8n</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    background: #0a0a0a;
+    color: #e0e0e0;
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+
+  header {
+    background: linear-gradient(135deg, #1a1a2e, #16213e);
+    padding: 16px 24px;
+    border-bottom: 1px solid #2a2a4a;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  header .dot { width: 10px; height: 10px; border-radius: 50%; background: #00d4aa; }
+  header h1 { font-size: 18px; font-weight: 600; color: #fff; }
+  header span { font-size: 12px; color: #888; margin-left: auto; }
+
+  #chat {
+    flex: 1;
+    overflow-y: auto;
+    padding: 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .msg {
+    max-width: 75%;
+    padding: 12px 16px;
+    border-radius: 12px;
+    line-height: 1.6;
+    font-size: 14px;
+    word-wrap: break-word;
+  }
+  .msg.user {
+    align-self: flex-end;
+    background: #2563eb;
+    color: #fff;
+    border-bottom-right-radius: 4px;
+  }
+  .msg.bot {
+    align-self: flex-start;
+    background: #1e1e2e;
+    border: 1px solid #2a2a4a;
+    border-bottom-left-radius: 4px;
+  }
+
+  .sources {
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px solid #333;
+  }
+  .sources summary {
+    cursor: pointer;
+    font-size: 12px;
+    color: #888;
+    user-select: none;
+  }
+  .source-item {
+    margin-top: 8px;
+    padding: 8px 10px;
+    background: #151525;
+    border-radius: 6px;
+    font-size: 12px;
+  }
+  .source-item .title { color: #60a5fa; font-weight: 600; }
+  .source-item .speaker { color: #aaa; }
+  .source-item .score { color: #00d4aa; float: right; }
+  .source-item .preview { color: #777; margin-top: 4px; font-size: 11px; }
+
+  .typing {
+    align-self: flex-start;
+    padding: 12px 20px;
+    background: #1e1e2e;
+    border: 1px solid #2a2a4a;
+    border-radius: 12px;
+    font-size: 14px;
+    color: #888;
+  }
+  .typing span { animation: pulse 1.2s infinite; }
+  @keyframes pulse { 0%,100% { opacity: 0.3; } 50% { opacity: 1; } }
+
+  #input-bar {
+    padding: 16px 24px;
+    background: #111;
+    border-top: 1px solid #222;
+    display: flex;
+    gap: 10px;
+  }
+  #input-bar input {
+    flex: 1;
+    padding: 12px 16px;
+    border-radius: 8px;
+    border: 1px solid #333;
+    background: #1a1a1a;
+    color: #e0e0e0;
+    font-size: 14px;
+    outline: none;
+  }
+  #input-bar input:focus { border-color: #2563eb; }
+  #input-bar button {
+    padding: 12px 24px;
+    border-radius: 8px;
+    border: none;
+    background: #2563eb;
+    color: #fff;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  #input-bar button:hover { background: #1d4ed8; }
+  #input-bar button:disabled { opacity: 0.5; cursor: not-allowed; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="dot"></div>
+  <h1>TED Talks RAG Chatbot</h1>
+  <span>Powered by n8n + Pinecone + GPT-4.1-mini</span>
+</header>
+
+<div id="chat">
+  <div class="msg bot">
+    Welcome! Ask me anything about TED Talks. My knowledge comes from 4,005 TED talk transcripts via RAG retrieval through an n8n workflow.
+  </div>
+</div>
+
+<div id="input-bar">
+  <input id="query" type="text" placeholder="Ask about TED talks..." autocomplete="off" />
+  <button id="send" onclick="sendMessage()">Send</button>
+</div>
+
+<script>
+const N8N_WEBHOOK = "http://localhost:5678/webhook/rag-chat";
+const chatDiv = document.getElementById("chat");
+const queryInput = document.getElementById("query");
+const sendBtn = document.getElementById("send");
+let history = [];
+
+queryInput.addEventListener("keydown", e => {
+  if (e.key === "Enter" && !sendBtn.disabled) sendMessage();
+});
+
+async function sendMessage() {
+  const query = queryInput.value.trim();
+  if (!query) return;
+
+  // Show user message
+  appendMsg(query, "user");
+  queryInput.value = "";
+  sendBtn.disabled = true;
+
+  // Show typing indicator
+  const typing = document.createElement("div");
+  typing.className = "typing";
+  typing.innerHTML = "<span>Searching TED talks...</span>";
+  chatDiv.appendChild(typing);
+  chatDiv.scrollTop = chatDiv.scrollHeight;
+
+  try {
+    const res = await fetch(N8N_WEBHOOK, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ query, history })
+    });
+    let data = await res.json();
+    // n8n respondToWebhook wraps response in array
+    if (Array.isArray(data)) data = data[0];
+
+    typing.remove();
+
+    // Build bot message with sources
+    let html = escapeHtml(data.answer || "No answer received.");
+    if (data.sources && data.sources.length > 0) {
+      html += `<div class="sources"><details><summary>${data.sources.length} sources retrieved</summary>`;
+      for (const s of data.sources) {
+        html += `<div class="source-item">
+          <span class="title">${escapeHtml(s.title)}</span>
+          <span class="score">${s.score}</span><br>
+          <span class="speaker">${escapeHtml(s.speaker)}</span>
+          <div class="preview">${escapeHtml(s.text)}</div>
+        </div>`;
+      }
+      html += `</details></div>`;
+    }
+    appendMsg(html, "bot", true);
+
+    // Track history
+    history.push({ role: "user", content: query });
+    history.push({ role: "assistant", content: data.answer || "" });
+    if (history.length > 10) history = history.slice(-10);
+
+  } catch (err) {
+    typing.remove();
+    appendMsg("Error: Could not reach n8n workflow. Make sure n8n and embed_server are running.", "bot");
+  }
+
+  sendBtn.disabled = false;
+  queryInput.focus();
+}
+
+function appendMsg(content, role, isHtml = false) {
+  const div = document.createElement("div");
+  div.className = `msg ${role}`;
+  if (isHtml) div.innerHTML = content;
+  else div.textContent = content;
+  chatDiv.appendChild(div);
+  chatDiv.scrollTop = chatDiv.scrollHeight;
+}
+
+function escapeHtml(text) {
+  const d = document.createElement("div");
+  d.textContent = text;
+  return d.innerHTML;
+}
+</script>
+</body>
+</html>
