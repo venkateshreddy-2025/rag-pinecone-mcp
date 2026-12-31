@@ -21,11 +21,14 @@ unset PYTHONPATH PYTHONHOME VIRTUAL_ENV
 step() { echo "@@STEP $1"; }
 fail() { echo "@@FAIL $1"; exit 1; }
 
-# If the app is closed during setup, stop the download or install that is running.
-trap 'kill $(jobs -p) 2>/dev/null; exit 1' TERM INT
-run() { "$@" & wait $!; }
-
-download() { run curl -fL --retry 3 --connect-timeout 20 -sS -o "$2" "$1"; }
+# No --retry: the curl in macOS 27 (8.14.1) then reports success even when it failed.
+download() {
+    for _ in 1 2 3; do
+        curl -fL --connect-timeout 20 -sS -o "$2" "$1" && [ -s "$2" ] && return 0
+        sleep 2
+    done
+    return 1
+}
 
 case "$(uname -m)" in
     arm64)  UV_FILE=uv-aarch64-apple-darwin; UV_SHA=9f29a3f22aff771cb5695eb5e3f77e359177e6d09ea0278b0aa3928ec6b63fb1 ;;
@@ -41,8 +44,8 @@ rm -rf "$TOOLS/temp" && mkdir -p "$TEMP" || fail "Could not write to $HOME_DIR."
 step 1
 if [ ! -f "$HOME_DIR/tutorial.py" ]; then
     download "$CODE_ZIP" "$TEMP/code.zip" || fail "Could not download the code from GitHub. Check your internet connection and try again."
-    run ditto -xk "$TEMP/code.zip" "$TEMP/code" || fail "The downloaded code could not be opened. Try again."
-    run ditto "$TEMP/code"/*/ "$HOME_DIR" || fail "Could not copy the code to $HOME_DIR."
+    ditto -xk "$TEMP/code.zip" "$TEMP/code" || fail "The downloaded code could not be opened. Try again."
+    ditto "$TEMP/code"/*/ "$HOME_DIR" || fail "Could not copy the code to $HOME_DIR."
     [ -f "$HOME_DIR/tutorial.py" ] || fail "The download is missing the tutorial. Try again later."
 fi
 cd "$HOME_DIR" || fail "Could not open $HOME_DIR."
@@ -57,13 +60,13 @@ if [ "$("$TOOLS/uv" --version 2>/dev/null | cut -d' ' -f2)" != "$UV_VERSION" ]; 
 fi
 if ! .venv/bin/python -c "" 2>/dev/null; then  # missing, or the folder was moved
     rm -f "$TOOLS/installed.txt"
-    run "$TOOLS/uv" venv --quiet --clear --python 3.12 --python-preference only-managed .venv || fail "Could not install Python. Check your internet connection and try again."
+    "$TOOLS/uv" venv --quiet --clear --python 3.12 --python-preference only-managed .venv || fail "Could not install Python. Check your internet connection and try again."
 fi
 
 # 3. The packages. Skipped when requirements.txt has not changed since the last install.
 step 3
 if ! cmp -s requirements.txt "$TOOLS/installed.txt"; then
-    run "$TOOLS/uv" pip install --python .venv/bin/python -r requirements.txt || fail "Could not install the Python packages. You need about 2 GB of free space and a working internet connection."
+    "$TOOLS/uv" pip install --python .venv/bin/python -r requirements.txt || fail "Could not install the Python packages. You need about 2 GB of free space and a working internet connection."
     cp requirements.txt "$TOOLS/installed.txt"
     rm -rf "$TOOLS/cache"
 fi
@@ -71,7 +74,7 @@ fi
 # 4. The embedding model, so the first live step is fast
 step 4
 if [ ! -f "$TOOLS/model-ready" ]; then
-    run .venv/bin/python -c "from sentence_transformers import SentenceTransformer; SentenceTransformer('all-MiniLM-L6-v2')" || fail "Could not download the embedding model. Check your internet connection and try again."
+    .venv/bin/python -c "from sentence_transformers import SentenceTransformer; SentenceTransformer('all-MiniLM-L6-v2')" || fail "Could not download the embedding model. Check your internet connection and try again."
     touch "$TOOLS/model-ready"
 fi
 rm -rf "$TOOLS/temp"

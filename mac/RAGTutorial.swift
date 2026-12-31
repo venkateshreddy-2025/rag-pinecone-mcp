@@ -86,6 +86,12 @@ final class Setup: ObservableObject {
     func stop() {
         guard let process, process.isRunning else { return }
         self.process = nil
+        // First the download or install that setup.sh is running, then setup.sh itself.
+        let children = Process()
+        children.executableURL = URL(fileURLWithPath: "/usr/bin/pkill")
+        children.arguments = ["-TERM", "-P", String(process.processIdentifier)]
+        try? children.run()
+        children.waitUntilExit()
         process.terminate()
         process.waitUntilExit()
     }
