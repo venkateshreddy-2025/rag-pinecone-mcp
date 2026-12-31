@@ -1,0 +1,9 @@
+RAG Tutorial
+
+1. Double-click "RAG Tutorial". You can run it from here or drag it to Applications first.
+2. The first time, macOS may say it could not verify the app. Click Done.
+3. Open System Settings > Privacy & Security, scroll down, and click Open Anyway.
+   You only do this once.
+
+The app downloads the tutorial into a folder called RAG-Tutorial in your home folder
+and opens it in your browser. To remove everything, delete that folder and the app.

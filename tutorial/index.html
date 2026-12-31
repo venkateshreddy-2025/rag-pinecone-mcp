@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RAG, Pinecone and MCP: hands-on tutorial</title>
+<link rel="stylesheet" href="tutorial/style.css">
+</head>
+<body>
+<nav id="chapters" aria-label="Chapters"></nav>
+
+<main id="deck">
+
+<section data-chapter="Start">
+  <h1>Build a search that understands meaning</h1>
+  <p class="lead">You will load a set of talks into Pinecone, search them by meaning, turn the results into answers, and connect it all to Claude with MCP.</p>
+  <ul class="facts">
+    <li><b>Time</b> About 45 minutes</li>
+    <li><b>You need</b> A free Pinecone account. No credit card.</li>
+    <li><b>You know</b> A little Python helps, but you can follow without it</li>
+  </ul>
+  <div class="panel" data-panel="status">
+    <h2>Your setup right now</h2>
+    <ul class="checks" id="status-list"><li>Checking…</li></ul>
+  </div>
+  <p class="hint">Move with the buttons below or the <kbd>←</kbd> <kbd>→</kbd> keys.</p>
+</section>
+
+<section data-chapter="1. Why RAG?">
+  <h1>An LLM answers from memory, and memory can be wrong</h1>
+  <p class="lead">A language model has read a lot, but it has not read <em>your</em> documents. Ask about them and it may still answer, with confidence, and be wrong.</p>
+  <div class="versus">
+    <div><h2>Closed-book exam</h2><p>The student answers from memory. Sometimes right, sometimes a confident guess. You can't tell which.</p><p class="tag">LLM alone</p></div>
+    <div class="good"><h2>Open-book exam</h2><p>The student finds the right page first, answers from it, and tells you the page number.</p><p class="tag">LLM + RAG</p></div>
+  </div>
+  <p>RAG means <b>retrieval-augmented generation</b>: retrieve the right text, then generate the answer from it.</p>
+</section>
+
+<section data-chapter="1. Why RAG?">
+  <h1>The whole system on one page</h1>
+  <h2>Once: prepare the library</h2>
+  <ol class="flow"><li>Talks<small>a CSV file</small></li><li>Chunks<small>500 letters each</small></li><li>Embeddings<small>384 numbers each</small></li><li class="hot">Pinecone<small>stores them all</small></li></ol>
+  <h2>Every question: find, then answer</h2>
+  <ol class="flow"><li>Question<small>in plain words</small></li><li>Embedding<small>same 384 numbers</small></li><li class="hot">Pinecone<small>finds the closest chunks</small></li><li>LLM<small>answers from those chunks</small></li></ol>
+  <p>You will build each box in this order. Come back to this slide whenever you feel lost.</p>
+</section>
+
+<section data-chapter="2. Set up">
+  <h1>What is already on your computer</h1>
+  <p class="lead">Everything lives in one folder. Nothing else on your computer was changed.</p>
+  <p class="path"><span data-fill="folder">the project folder</span></p>
+  <table>
+    <tr><th>ingest.py</th><td>Cuts the talks into chunks and loads them into Pinecone</td></tr>
+    <tr><th>query.py</th><td>Searches Pinecone by meaning</td></tr>
+    <tr><th>app.py</th><td>A chat app that answers from the search results</td></tr>
+    <tr><th>mcp_server.py</th><td>Lets Claude use your search</td></tr>
+    <tr><th>data/sample_talks.csv</th><td>8 short sample talks, written for this course</td></tr>
+    <tr><th>.venv/</th><td>A private copy of the Python packages for this project only</td></tr>
+  </table>
+  <details><summary>How to do this setup by hand</summary>
+<pre>git clone https://github.com/venkateshreddy-2025/rag-pinecone-mcp.git
+cd rag-pinecone-mcp
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env
+python tutorial.py</pre></details>
+</section>
+
+<section data-chapter="2. Set up">
+  <h1>Get your free Pinecone key</h1>
+  <p class="lead">Pinecone is the database that will hold your talks. The key proves that a request comes from you.</p>
+  <ol class="steps">
+    <li>Open <a href="https://app.pinecone.io" target="_blank" rel="noopener">app.pinecone.io</a> and sign up. The free Starter plan is enough.</li>
+    <li>In the menu, open <b>API Keys</b> and create a key.</li>
+    <li>Copy it straight away. Pinecone shows the full key only once.</li>
+    <li>Paste it here:</li>
+  </ol>
+  <form class="panel" data-panel="key" data-key="PINECONE_API_KEY">
+    <label for="pinecone-key">Pinecone API key</label>
+    <div class="row"><input id="pinecone-key" name="value" type="password" autocomplete="off" spellcheck="false" placeholder="pcsk_…"><button>Test and save</button></div>
+    <div class="result" role="status"></div>
+  </form>
+</section>
+
+<section data-chapter="2. Set up">
+  <h1>Keep keys out of your code</h1>
+  <p class="lead">Your key is now in a file called <code>.env</code>. The code reads it from there, so the key never appears in the code itself.</p>
+<pre><i># .env: only on your computer</i>
+PINECONE_API_KEY=pcsk_…
+PINECONE_INDEX=ted-talks
+
+<i># query.py: safe to share</i>
+load_dotenv()
+pc = Pinecone(api_key=os.getenv("PINECONE_API_KEY"))</pre>
+  <p><code>.gitignore</code> lists <code>.env</code>, so git leaves it out. Bots search GitHub for leaked keys all day. If you ever publish one, delete it in Pinecone and create a new one. Removing the file is not enough, because git keeps the history.</p>
+</section>
+
+<section data-chapter="3. Chunks">
+  <h1>Cut long text into chunks</h1>
+  <p class="lead">A whole talk covers many ideas. If you search whole talks, the one sentence you need gets lost. So we search small pieces.</p>
+<pre><i># ingest.py</i>
+def chunk_text(text, chunk_size=500, overlap=50):
+    chunks = []
+    start = 0
+    while start &lt; len(text):
+        end = start + chunk_size
+        chunks.append(text[start:end])
+        start = end - overlap      <i># step back a little</i>
+    return chunks</pre>
+  <p>The <b>overlap</b> repeats the end of one chunk at the start of the next, so an idea that falls on a cut isn't lost.</p>
+</section>
+
+<section data-chapter="3. Chunks">
+  <h1>Try it: move the sliders</h1>
+  <div class="panel" data-panel="chunk">
+    <div class="row wrap">
+      <label>Talk <select id="chunk-talk"></select></label>
+      <label>Chunk size <output id="size-out">500</output><input id="chunk-size" type="range" min="100" max="1000" step="50" value="500"></label>
+      <label>Overlap <output id="overlap-out">50</output><input id="chunk-overlap" type="range" min="0" max="90" step="10" value="50"></label>
+    </div>
+    <div class="result" role="status"></div>
+    <div id="chunks" class="chunks"></div>
+  </div>
+  <p><mark>Yellow</mark> text is the overlap: it also appears in the chunk before. Very small chunks lose their meaning. Very large ones mix several ideas.</p>
+</section>
+
+<section data-chapter="4. Embeddings">
+  <h1>Turn meaning into numbers</h1>
+  <p class="lead">A computer can't compare ideas, but it can compare numbers. An <b>embedding model</b> reads a text and returns 384 numbers that describe its meaning.</p>
+  <div class="versus">
+    <div class="good"><h2>Similar meaning, close numbers</h2><p>“The film was fantastic”<br>“I really loved that movie”</p></div>
+    <div><h2>Different meaning, far apart</h2><p>“The film was fantastic”<br>“Bees dance to share directions”</p></div>
+  </div>
+<pre>model = SentenceTransformer("all-MiniLM-L6-v2")   <i># free, runs on your computer</i>
+embedding = model.encode("What makes a great leader?")
+len(embedding)   <i># 384</i></pre>
+</section>
+
+<section data-chapter="4. Embeddings">
+  <h1>Try it: how close are two sentences?</h1>
+  <form class="panel" data-panel="embed">
+    <label for="embed-first">First sentence</label><input id="embed-first" value="The film was fantastic">
+    <label for="embed-second">Second sentence</label><input id="embed-second" value="I really loved that movie">
+    <div class="row wrap"><button>Compare</button><button type="button" class="quiet" data-second="Bees dance to share directions">Try bees instead</button></div>
+    <div class="result" role="status"></div>
+    <div id="embed-out"></div>
+  </form>
+  <p>The two film sentences share no words at all, yet they score high. That is the difference between searching by meaning and searching by keyword.</p>
+</section>
+
+<section data-chapter="5. Pinecone">
+  <h1>Pinecone finds the closest numbers, fast</h1>
+  <p class="lead">Comparing your question with every chunk is slow when you have millions. A <b>vector database</b> is built to find the nearest ones in milliseconds.</p>
+  <p>Each chunk is stored as one record:</p>
+<pre>{
+  "id": "talk_900001_chunk_0",
+  "values": [0.021, -0.113, 0.067, …],      <i># the 384 numbers: used to search</i>
+  "metadata": {                              <i># comes back with the result</i>
+    "title": "Lead by asking, not telling",
+    "speaker": "Maya Fernandez",
+    "text": "When I became a manager, I thought…"
+  }
+}</pre>
+  <p>Records live in an <b>index</b>. Its size must match the model: 384 numbers in, 384 numbers out.</p>
+</section>
+
+<section data-chapter="5. Pinecone">
+  <h1>The code: create an index and fill it</h1>
+<pre><i># ingest.py, shortened</i>
+pc.create_index(
+    name="ted-talks",
+    dimension=384,          <i># must match the embedding model</i>
+    metric="cosine",        <i># compare direction, not length</i>
+    spec={"serverless": {"cloud": "aws", "region": "us-east-1"}},
+)
+
+for batch in batches_of_100(chunks):
+    embeddings = model.encode([c["text"] for c in batch])
+    index.upsert(vectors=[
+        {"id": c["id"], "values": e, "metadata": c["metadata"]}
+        for c, e in zip(batch, embeddings)
+    ])</pre>
+  <p><b>Upsert</b> means “update or insert”. Run it twice with the same ids and you get no duplicates.</p>
+</section>
+
+<section data-chapter="5. Pinecone">
+  <h1>Try it: load the talks</h1>
+  <p class="lead">This runs the same command you would type in a terminal:</p>
+<pre>python ingest.py data/sample_talks.csv</pre>
+  <form class="panel" data-panel="ingest">
+    <button>Load the sample talks</button>
+    <div class="result" role="status"></div>
+    <pre id="ingest-log" class="log" hidden></pre>
+  </form>
+  <p>Now look in <a href="https://app.pinecone.io" target="_blank" rel="noopener">your Pinecone account</a>. You will see the index <code data-fill="index">ted-talks</code> and can open any record.</p>
+</section>
+
+<section data-chapter="6. Search">
+  <h1>Search is three lines</h1>
+  <p class="lead">Embed the question with the <em>same model</em>, then ask Pinecone for the nearest chunks.</p>
+<pre><i># query.py</i>
+def search(query, top_k=5, filter_dict=None):
+    embedding = model.encode(query).tolist()
+    return index.query(
+        vector=embedding,
+        top_k=top_k,               <i># how many chunks to return</i>
+        include_metadata=True,     <i># send the text back too</i>
+        filter=filter_dict,        <i># optional: only one speaker</i>
+    )</pre>
+  <p>Each result has a <b>score</b>. Closer to 1 means closer in meaning. Compare scores within one search, not between different questions.</p>
+</section>
+
+<section data-chapter="6. Search">
+  <h1>Try it: search your own index</h1>
+  <form class="panel" data-panel="search">
+    <label for="search-q">Your question</label>
+    <div class="row"><input id="search-q" value="Why do I leave my homework until the last minute?"><button>Search</button></div>
+    <div class="row wrap">
+      <label class="inline">Only this speaker <select id="search-speaker"><option value="">Anyone</option></select></label>
+      <span class="chips"><button type="button" class="quiet" data-q="Why is the water getting higher at the beach?">Beach</button><button type="button" class="quiet" data-q="How do I stop a chatbot from making things up?">Chatbots</button><button type="button" class="quiet" data-q="Who won the football match?">Football</button></span>
+    </div>
+    <div class="result" role="status"></div>
+    <div id="search-out"></div>
+  </form>
+  <p>The first result never says “homework”, but it is the right talk. Now try <b>Football</b>. No talk is about football, but you still get results, with low scores. Search always returns the nearest chunks, even when nothing fits.</p>
+</section>
+
+<section data-chapter="7. Answers">
+  <h1>Give the LLM the pages, and rules</h1>
+  <p class="lead">This is the “AG” in RAG. We paste the chunks we found into the prompt, then tell the model how to use them.</p>
+  <table>
+    <tr><th>“Use ONLY the context”</th><td>Stops it from answering out of memory</td></tr>
+    <tr><th>“If it is not enough, say so”</th><td>Gives it permission not to know</td></tr>
+    <tr><th>“Cite the title and speaker”</th><td>Lets you check the answer</td></tr>
+  </table>
+<pre><i># app.py</i>
+matches = retrieve(question)          <i># chapter 6</i>
+context = build_context(matches)      <i># join the chunks into one text</i>
+answer  = generate_answer(question, context, history)</pre>
+</section>
+
+<section data-chapter="7. Answers">
+  <h1>Try it: see the exact prompt</h1>
+  <form class="panel" data-panel="ask">
+    <label for="ask-q">Your question</label>
+    <div class="row"><input id="ask-q" value="What should a new manager do differently?"><button>Build the prompt</button></div>
+    <div class="result" role="status"></div>
+    <div id="ask-out"></div>
+  </form>
+  <p>No OpenAI key? Copy the prompt into any chatbot. You just did RAG by hand.</p>
+  <details><summary>I have an OpenAI key and want the answer here</summary>
+    <form class="panel" data-panel="key" data-key="OPENAI_API_KEY">
+      <label for="openai-key">OpenAI API key (paid, a fraction of a cent per question)</label>
+      <div class="row"><input id="openai-key" name="value" type="password" autocomplete="off" spellcheck="false" placeholder="sk-…"><button>Test and save</button></div>
+      <div class="result" role="status"></div>
+    </form>
+  </details>
+</section>
+
+<section data-chapter="8. MCP">
+  <h1>MCP: one plug for every AI app</h1>
+  <p class="lead">Your search works, but only inside your own app. The <b>Model Context Protocol</b> is a shared standard, so Claude and other AI apps can use it too. Think of USB: one plug, many devices.</p>
+  <ol class="flow"><li>You<small>ask in Claude</small></li><li>Claude<small>decides to search</small></li><li class="hot">mcp_server.py<small>your code</small></li><li>Pinecone<small>finds the chunks</small></li></ol>
+  <div class="versus">
+    <div><h2>In app.py</h2><p>Your code always searches first, then calls the LLM. You pay for the LLM.</p></div>
+    <div class="good"><h2>With MCP</h2><p>Claude decides when to search, and can search again if the first try was poor. No OpenAI key.</p></div>
+  </div>
+</section>
+
+<section data-chapter="8. MCP">
+  <h1>A tool is a function with a good description</h1>
+<pre><i># mcp_server.py, shortened</i>
+from mcp.server import MCPServer
+
+mcp = MCPServer("ted-talks")
+
+@mcp.tool()
+def search_talks(question: str, top_k: int = 5) -&gt; list[dict]:
+    """Search TED talk transcripts by meaning and return the best matching passages."""
+    return [m.metadata for m in search(question, top_k).matches]
+
+mcp.run()</pre>
+  <p>Claude reads the <b>name</b>, the <b>description</b> and the <b>types</b> to decide when and how to call it. Write the description for a reader who can't see your code.</p>
+  <table>
+    <tr><th>Tool</th><td>A function the AI can decide to call</td></tr>
+    <tr><th>Resource</th><td>Data the app can read, such as a file or a status</td></tr>
+    <tr><th>Prompt</th><td>A ready-made request that the user picks</td></tr>
+  </table>
+</section>
+
+<section data-chapter="8. MCP">
+  <h1>Try it: call your server like Claude does</h1>
+  <form class="panel" data-panel="mcp">
+    <label for="mcp-q">Question to send to <code>search_talks</code></label>
+    <div class="row"><input id="mcp-q" value="What makes a great leader?"><button>Start server and call it</button></div>
+    <div class="result" role="status"></div>
+    <div id="mcp-out"></div>
+  </form>
+  <p>This starts <code>mcp_server.py</code> as a separate program, asks which tools it has, then calls one. The first call takes a few seconds because it loads the embedding model.</p>
+</section>
+
+<section data-chapter="8. MCP">
+  <h1>Connect it to Claude</h1>
+  <p>The paths below are already filled in for your computer.</p>
+  <h2>Claude Code</h2>
+  <div class="copy"><pre id="claude-code">claude mcp add ted-talks -- "/path/to/.venv/bin/python" "/path/to/mcp_server.py"</pre><button type="button" data-copy="claude-code">Copy</button></div>
+  <h2>Claude Desktop</h2>
+  <p>Open Settings, then Developer, then Edit Config. Add this and restart Claude.</p>
+  <div class="copy"><pre id="claude-desktop">{
+  "mcpServers": {
+    "ted-talks": {
+      "command": "/path/to/.venv/bin/python",
+      "args": ["/path/to/mcp_server.py"]
+    }
+  }
+}</pre><button type="button" data-copy="claude-desktop">Copy</button></div>
+  <p>Then ask: <em>“Use ted-talks to find what makes a great leader, and cite the talks.”</em></p>
+</section>
+
+<section data-chapter="Finish">
+  <h1>Check what you remember</h1>
+  <div id="quiz"></div>
+</section>
+
+<section data-chapter="Finish">
+  <h1>Where to go next</h1>
+  <table>
+    <tr><th>Run the chat app</th><td><code>python app.py</code>, then open localhost:5005. It needs an OpenAI key.</td></tr>
+    <tr><th>Use your own data</th><td>Make a CSV with the same columns as <code>data/sample_talks.csv</code> and load it into a new index.</td></tr>
+    <tr><th>Test chunk sizes</th><td>Change <code>CHUNK_SIZE</code> in <code>ingest.py</code> and <code>PINECONE_INDEX</code> in <code>.env</code>, load again, compare the results.</td></tr>
+    <tr><th>Go to 4,005 talks</th><td>The README links the full dataset. It becomes 91,309 chunks.</td></tr>
+    <tr><th>Add a tool</th><td>Write a second function in <code>mcp_server.py</code>, for example one that lists all speakers.</td></tr>
+  </table>
+  <details open><summary>If something goes wrong</summary>
+    <table>
+      <tr><th>Key not accepted</th><td>Copy it again with no spaces. If it was deleted in Pinecone, create a new one.</td></tr>
+      <tr><th>Index is empty</th><td>Go back to chapter 5 and load the talks.</td></tr>
+      <tr><th>Claude can't see the tools</th><td>Check the paths, then quit and reopen Claude.</td></tr>
+      <tr><th>Check everything at once</th><td>In the project folder, run <code>.venv/bin/python check_setup.py</code></td></tr>
+    </table>
+  </details>
+</section>
+
+</main>
+
+<footer>
+  <button id="prev" type="button">Back</button>
+  <div id="progress" role="progressbar" aria-label="Progress"><span></span></div>
+  <span id="count"></span>
+  <button id="next" type="button">Next</button>
+</footer>
+<script src="tutorial/tutorial.js"></script>
+</body>
+</html>
