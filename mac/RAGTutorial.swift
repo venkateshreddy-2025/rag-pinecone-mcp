@@ -128,7 +128,7 @@ struct ContentView: View {
             Text(setup.address == nil ? "Setting up your tutorial" : "Your tutorial is running")
                 .font(.largeTitle.bold())
             Text(setup.address == nil
-                 ? "The first time takes a few minutes and downloads about 500 MB. After that it starts in seconds."
+                 ? "The first time takes a few minutes. It downloads about 350 MB and uses 1 GB of space. After that it starts in seconds."
                  : "It is open in your browser. Keep this window open while you learn. Closing it stops the tutorial.")
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

@@ -112,6 +112,7 @@ input[type=range] { display: block; width: 190px; margin: 10px 0 14px; accent-co
 .row { display: flex; gap: 12px; align-items: flex-start; }
 .row input { flex: 1; min-width: 0; }
 .row.wrap { flex-wrap: wrap; align-items: center; gap: 12px 26px; }
+.row.wrap > * { min-width: 0; max-width: 100%; }
 label.inline { display: flex; align-items: center; gap: 10px; margin: 0; }
 label select { width: auto; max-width: 100%; margin-bottom: 0; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -150,7 +151,7 @@ button:disabled { opacity: .45; cursor: default; }
 .meter { float: right; font-variant-numeric: tabular-nums; font-weight: 600; }
 
 .copy { position: relative; }
-.copy pre { padding-right: 110px; }
+.copy pre { padding-right: 110px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .copy button { position: absolute; top: 12px; right: 12px; font-size: 15px; padding: 6px 14px; border-color: #5d9c86; }
 .prompt { white-space: pre-wrap; max-height: 300px; overflow-y: auto; font-size: 15px; }
 .answer { font-size: 20px; }
@@ -158,6 +159,7 @@ button:disabled { opacity: .45; cursor: default; }
 fieldset { border: 0; border-bottom: 1px solid var(--line); margin: 0; padding: 14px 0 16px; }
 legend { font-weight: 600; padding: 0; float: left; width: 100%; margin-bottom: 8px; }
 fieldset label { clear: both; font-weight: 400; margin: 0; padding: 4px 0; display: flex; gap: 10px; align-items: baseline; cursor: pointer; }
+input[type=radio] { accent-color: var(--pine); }
 fieldset .result { margin-top: 6px; font-size: 17px; }
 
 /* Bottom bar */

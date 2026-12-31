@@ -20,9 +20,23 @@ Ask questions about TED-style talks and get answers with sources. One small proj
    (needs an OpenAI key)                         (no OpenAI key needed)
 ```
 
-## Setup
+## Start here: the hands-on tutorial
 
-You need Python 3.11 or newer and a free [Pinecone](https://app.pinecone.io) account.
+23 slides in your browser that take you from an empty Pinecone account to Claude using your search. Each chapter has the idea, the code, and a box to try it live. About 45 minutes. You need a free [Pinecone](https://app.pinecone.io) account.
+
+**On a Mac:** download **[RAG-Tutorial.dmg](https://github.com/venkateshreddy-2025/rag-pinecone-mcp/raw/main/mac/RAG-Tutorial.dmg)**, open it, and double-click **RAG Tutorial**. It downloads this code, installs its own copy of Python, and opens the tutorial. You don't need to install anything first.
+
+> The first time, macOS says it could not verify the app. Click **Done**, open **System Settings > Privacy & Security**, scroll down, and click **Open Anyway**. You only do this once.
+
+It needs macOS 13 or newer, about 350 MB of downloads and 1 GB of space. Everything goes into a `RAG-Tutorial` folder in your home folder. To remove it, delete that folder and the app.
+
+**On Windows or Linux:** do steps 1 and 2 below, then run `python tutorial.py`.
+
+The rest of this page is the same project without the slides.
+
+## Setup by hand
+
+You need Python 3.11 or newer.
 
 **1. Get the code and install the packages**
 
@@ -128,6 +142,7 @@ Open `n8n/n8n_chat.html` in a browser. This adds a workflow to your local n8n.
 
 | File | What it does |
 |------|--------------|
+| `tutorial.py`, `tutorial/` | The hands-on tutorial |
 | `ingest.py` | Chunks the talks, embeds them, saves them to Pinecone |
 | `query.py` | Searches Pinecone |
 | `mcp_server.py` | Shares the search with Claude through MCP |
@@ -135,7 +150,8 @@ Open `n8n/n8n_chat.html` in a browser. This adds a workflow to your local n8n.
 | `embed_server.py`, `n8n/`, `start_n8n_rag.sh` | The n8n version |
 | `check_setup.py` | Tests every part |
 | `Dockerfile` | Runs `embed_server.py` in the cloud |
-| `docs/` | Slides and longer guides |
+| `mac/` | The Mac app and the script that builds its DMG |
+| `docs/` | Presentation slides and longer guides |
 
 ## Data
 
